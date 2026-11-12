@@ -61,3 +61,10 @@ Unlike generic cloud wishlist apps or heavy multi-table spreadsheets, this track
 ## Accessibility & Inclusion
 
 - Designed explicitly for an ADHD collector workflow: high scannability, clear status differentiation, immediate visual feedback on state changes, and reversible actions (Undo toast on status moves).
+
+## TODO / Planned Optimizations
+
+- [x] **Large-Collection Grid Performance (7,500+ Photocards in View):**
+  - Chunk-rendered Alpine.js grid items (`visibleCards` + `IntersectionObserver` infinite scroll, 72 initial + 96 per batch) instead of mounting all 7,586 DOM nodes simultaneously.
+  - Applied `content-visibility: auto; contain-intrinsic-size: 180px 288px` to card containers, removed hidden duplicate `blur-xl` images, and memoized filter/sort getters (`dataVersion`).
+  - Added a top-level `Artist` filter (`Winter`, `Karina`, `Giselle`, `Ningning`, `OT4`, `naevis`) and `120ms` debounced search for instant filtering on large datasets.

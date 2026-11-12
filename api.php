@@ -481,6 +481,7 @@ function handle_export_sqlite(): void
 
 function handle_export_zip(): void
 {
+    @set_time_limit(300);
     $snapshot = create_clean_sqlite_snapshot();
     $zipPath = STORAGE_DIR . '/export_' . bin2hex(random_bytes(4)) . '.zip';
 
@@ -526,6 +527,7 @@ function handle_export_zip(): void
 
 function handle_import_bundle(string $mode): array
 {
+    @set_time_limit(300);
     if (empty($_FILES['bundle']['tmp_name']) || !is_uploaded_file($_FILES['bundle']['tmp_name'])) {
         throw new RuntimeException('No backup file uploaded.');
     }
@@ -600,8 +602,14 @@ function handle_import_bundle(string $mode): array
         }
 
         $ins = $destPdo->prepare("
-            INSERT INTO photocards (id, era, title, status, price, notes, image_path, source_ref, sort_order, created_at, updated_at)
-            VALUES (:id, :era, :title, :status, :price, :notes, :image_path, :source_ref, :sort_order, :created_at, :updated_at)
+            INSERT INTO photocards (
+                id, era, title, status, price, notes, image_path, source_ref, sort_order,
+                artist, group_name, card_type, created_at, updated_at
+            )
+            VALUES (
+                :id, :era, :title, :status, :price, :notes, :image_path, :source_ref, :sort_order,
+                :artist, :group_name, :card_type, :created_at, :updated_at
+            )
         ");
 
         $importedCount = 0;
@@ -611,7 +619,10 @@ function handle_import_bundle(string $mode): array
 
             // Copy image file if present in ZIP bundle
             if ($importedCardsDir && is_file($importedCardsDir . '/' . $imgBase)) {
-                copy($importedCardsDir . '/' . $imgBase, CARDS_DIR . '/' . $imgBase);
+                $destCardFile = CARDS_DIR . '/' . $imgBase;
+                if (!is_file($destCardFile)) {
+                    copy($importedCardsDir . '/' . $imgBase, $destCardFile);
+                }
                 $imgRel = 'storage/cards/' . $imgBase;
             }
 
@@ -625,6 +636,9 @@ function handle_import_bundle(string $mode): array
                 ':image_path' => $imgRel,
                 ':source_ref' => $sc['source_ref'] ?? null,
                 ':sort_order' => (int) ($sc['sort_order'] ?? 0),
+                ':artist' => (string) ($sc['artist'] ?? ''),
+                ':group_name' => (string) ($sc['group_name'] ?? 'aespa'),
+                ':card_type' => (string) ($sc['card_type'] ?? ''),
                 ':created_at' => $sc['created_at'] ?? date('Y-m-d H:i:s'),
                 ':updated_at' => $sc['updated_at'] ?? date('Y-m-d H:i:s'),
             ]);

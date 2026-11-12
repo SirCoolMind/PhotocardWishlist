@@ -62,6 +62,22 @@ function init_schema(PDO $pdo): void
         CREATE INDEX IF NOT EXISTS idx_card_prices_card_id ON card_prices(card_id);
     ");
 
+    // Auto-add metadata columns (artist, group_name, card_type) if missing
+    $existingCols = [];
+    foreach ($pdo->query("PRAGMA table_info(photocards)")->fetchAll() as $colRow) {
+        $existingCols[$colRow['name']] = true;
+    }
+    if (!isset($existingCols['artist'])) {
+        $pdo->exec("ALTER TABLE photocards ADD COLUMN artist TEXT NOT NULL DEFAULT ''");
+    }
+    if (!isset($existingCols['group_name'])) {
+        $pdo->exec("ALTER TABLE photocards ADD COLUMN group_name TEXT NOT NULL DEFAULT 'aespa'");
+    }
+    if (!isset($existingCols['card_type'])) {
+        $pdo->exec("ALTER TABLE photocards ADD COLUMN card_type TEXT NOT NULL DEFAULT ''");
+    }
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_photocards_artist ON photocards(artist)");
+
     // Auto-migrate legacy photocard prices if card_prices table is empty
     $countPrices = (int) $pdo->query("SELECT COUNT(*) FROM card_prices")->fetchColumn();
     if ($countPrices === 0) {

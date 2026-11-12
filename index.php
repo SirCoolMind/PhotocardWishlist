@@ -109,6 +109,10 @@ $initialState = get_state_payload();
 
         .tabular-nums { font-variant-numeric: tabular-nums; }
         .card-aspect { aspect-ratio: 210 / 339; }
+        .card-item-cv {
+            content-visibility: auto;
+            contain-intrinsic-size: 180px 288px;
+        }
         .card-img-clean {
             clip-path: inset(3px);
         }
@@ -393,12 +397,12 @@ $initialState = get_state_payload();
                 </div>
             </div>
 
-            <!-- Tier 2: Status Tabs + Search + Era Popover Picker -->
+            <!-- Tier 2: Status Tabs + Search + Artist & Era Popover Pickers -->
             <div class="pt-2 border-t border-theme-subtle flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 min-w-0">
                 <!-- Left: 5 Status Tabs (Scrollable inside mobile viewport without stretching page) -->
                 <nav class="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 max-w-full" aria-label="Photocard Status Tabs">
                     <template x-for="tab in statusTabs" :key="tab.key">
-                        <button @click="activeStatus = tab.key; activeCardId = null"
+                        <button @click="setStatusTab(tab.key)"
                                 :class="activeStatus === tab.key ? tab.activeClass : 'surface-control'"
                                 class="px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
                             <span class="w-2 h-2 rounded-full shrink-0" :class="tab.dotClass"></span>
@@ -409,24 +413,60 @@ $initialState = get_state_payload();
                     </template>
                 </nav>
 
-                <!-- Right: Search Input + Era Popover Picker (Side-by-side on mobile & desktop) -->
-                <div class="flex items-center gap-1.5 w-full lg:w-auto min-w-0">
-                    <!-- Search Input -->
-                    <div class="relative flex-1 lg:w-52 min-w-0">
+                <!-- Right: Search Input + Artist Filter + Era Popover Picker -->
+                <div class="flex items-center gap-1.5 w-full lg:w-auto min-w-0 flex-wrap sm:flex-nowrap">
+                    <!-- Debounced Search Input -->
+                    <div class="relative flex-1 lg:w-52 min-w-[140px]">
                         <input type="text"
-                               x-model="searchQuery"
-                               placeholder="Filter era or POB..."
-                               aria-label="Filter photocards by era, POB, or note"
+                               :value="searchInput"
+                               @input="onSearchInput($event.target.value)"
+                               placeholder="Filter era, member, POB..."
+                               aria-label="Filter photocards by era, member, POB, or note"
                                class="w-full pl-7 pr-6 py-1.5 rounded-lg surface-input text-xs focus:outline-none focus:border-violet-500">
                         <svg class="w-3.5 h-3.5 text-theme-muted absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-                        <button x-show="searchQuery !== ''" @click="searchQuery = ''" aria-label="Clear search" class="absolute right-2 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-primary">
+                        <button x-show="searchInput !== ''" @click="clearSearch()" aria-label="Clear search" class="absolute right-2 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-primary">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
                     </div>
 
+                    <!-- Artist / Member Popover Picker (shown when multiple artists exist or filtered) -->
+                    <div x-show="availableArtistsForCurrentStatus.length > 1 || activeArtist !== 'ALL'" x-cloak
+                         class="relative shrink-0" @click.outside="artistMenuOpen = false">
+                        <button @click="artistMenuOpen = !artistMenuOpen; eraMenuOpen = false; systemMenuOpen = false"
+                                :class="activeArtist !== 'ALL' || artistMenuOpen ? 'bg-sky-600 text-white border-sky-600 font-bold' : 'surface-control font-semibold'"
+                                class="px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition whitespace-nowrap"
+                                aria-label="Filter by Artist">
+                            <span class="truncate max-w-[110px] sm:max-w-[140px]"
+                                  x-text="activeArtist === 'ALL' ? 'Artist: All' : activeArtist"></span>
+                            <svg class="w-3 h-3 shrink-0 transition-transform duration-150" :class="artistMenuOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+                        </button>
+
+                        <div x-show="artistMenuOpen" x-cloak
+                             class="absolute right-0 mt-2 w-60 max-h-80 overflow-y-auto rounded-xl surface-modal p-2.5 z-50">
+                            <div class="flex items-center justify-between pb-2 mb-2 border-b border-theme-subtle">
+                                <span class="text-[11px] font-bold text-theme-secondary">Select Artist / Member</span>
+                                <button @click="setArtist('ALL'); artistMenuOpen = false"
+                                        :class="activeArtist === 'ALL' ? 'text-sky-600 dark:text-sky-300 font-bold' : 'text-theme-muted hover:text-theme-primary'"
+                                        class="text-[11px] font-mono">
+                                    All (<span x-text="statusFilteredCards.length"></span>)
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-1 gap-1">
+                                <template x-for="artItem in availableArtistsForCurrentStatus" :key="artItem.name">
+                                    <button @click="setArtist(activeArtist === artItem.name ? 'ALL' : artItem.name); artistMenuOpen = false"
+                                            :class="activeArtist === artItem.name ? 'bg-sky-600 text-white font-bold border-sky-600' : 'surface-control'"
+                                            class="px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-1.5 transition text-left min-w-0">
+                                        <span class="truncate" x-text="artItem.name"></span>
+                                        <span class="font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded bg-black/10 dark:bg-black/35 shrink-0" x-text="artItem.count"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Era Popover Picker -->
                     <div class="relative shrink-0" @click.outside="eraMenuOpen = false">
-                        <button @click="eraMenuOpen = !eraMenuOpen; systemMenuOpen = false"
+                        <button @click="eraMenuOpen = !eraMenuOpen; artistMenuOpen = false; systemMenuOpen = false"
                                 :class="activeEra !== 'ALL' || eraMenuOpen ? 'bg-violet-600 text-white border-violet-600 font-bold' : 'surface-control font-semibold'"
                                 class="px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition whitespace-nowrap"
                                 aria-label="Filter by Era"
@@ -441,15 +481,15 @@ $initialState = get_state_payload();
                              class="absolute right-0 mt-2 w-72 sm:w-80 max-h-80 overflow-y-auto rounded-xl surface-modal p-2.5 z-50">
                             <div class="flex items-center justify-between pb-2 mb-2 border-b border-theme-subtle">
                                 <span class="text-[11px] font-bold text-theme-secondary">Select Era</span>
-                                <button @click="activeEra = 'ALL'; eraMenuOpen = false"
+                                <button @click="setEra('ALL'); eraMenuOpen = false"
                                         :class="activeEra === 'ALL' ? 'text-violet-600 dark:text-violet-300 font-bold' : 'text-theme-muted hover:text-theme-primary'"
                                         class="text-[11px] font-mono">
-                                    Show All (<span x-text="statusFilteredCards.length"></span>)
+                                    Show All (<span x-text="artistFilteredCards.length"></span>)
                                 </button>
                             </div>
                             <div class="grid grid-cols-2 gap-1.5">
                                 <template x-for="eraItem in availableErasForCurrentStatus" :key="eraItem.name">
-                                    <button @click="activeEra = (activeEra === eraItem.name ? 'ALL' : eraItem.name); eraMenuOpen = false"
+                                    <button @click="setEra(activeEra === eraItem.name ? 'ALL' : eraItem.name); eraMenuOpen = false"
                                             :class="activeEra === eraItem.name ? 'bg-violet-600 text-white font-bold border-violet-600' : 'surface-control'"
                                             class="px-2 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-1.5 transition text-left min-w-0">
                                         <span class="truncate" x-text="eraItem.name" :title="eraItem.name"></span>
@@ -460,12 +500,12 @@ $initialState = get_state_payload();
                         </div>
                     </div>
 
-                    <!-- Quick Reset Pill when Era is Filtered -->
-                    <button x-show="activeEra !== 'ALL'" x-cloak
-                            @click="activeEra = 'ALL'"
+                    <!-- Quick Reset Pill when Artist or Era is Filtered -->
+                    <button x-show="activeEra !== 'ALL' || activeArtist !== 'ALL'" x-cloak
+                            @click="resetFilters()"
                             class="px-2 py-1.5 rounded-lg surface-control text-xs font-semibold shrink-0"
-                            title="Clear Era Filter"
-                            aria-label="Clear Era Filter">
+                            title="Clear Filters"
+                            aria-label="Clear Filters">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
@@ -480,10 +520,10 @@ $initialState = get_state_payload();
         <div x-show="filteredCards.length === 0" x-cloak
              class="my-12 max-w-md mx-auto text-center p-7 rounded-2xl surface-cluster elevated-panel">
             <h2 class="text-base font-bold text-theme-primary">No photocards match this filter</h2>
-            <p class="text-xs text-theme-secondary mt-1.5">Switch status tabs above, clear the Era filter, or press <kbd class="px-1.5 py-0.5 font-mono text-[11px] surface-control rounded">Ctrl+V</kbd> to paste a screenshot.</p>
+            <p class="text-xs text-theme-secondary mt-1.5">Switch status tabs above, clear the Artist/Era filter, or press <kbd class="px-1.5 py-0.5 font-mono text-[11px] surface-control rounded">Ctrl+V</kbd> to paste a screenshot.</p>
             <div class="mt-4 flex justify-center gap-2">
-                <button x-show="activeEra !== 'ALL' || searchQuery !== ''"
-                        @click="activeEra = 'ALL'; searchQuery = ''"
+                <button x-show="activeEra !== 'ALL' || activeArtist !== 'ALL' || searchQuery !== ''"
+                        @click="resetFilters()"
                         class="px-3.5 py-1.5 rounded-lg surface-control text-xs font-semibold">
                     Reset Filters
                 </button>
@@ -494,112 +534,126 @@ $initialState = get_state_payload();
             </div>
         </div>
 
-        <!-- Unified Edge-to-Edge Binder Grid -->
+        <!-- Unified Edge-to-Edge Binder Grid (Progressive Chunked Rendering) -->
         <template x-if="sortedCards.length > 0">
-            <div class="binder-grid"
-                 :style="`grid-template-columns: repeat(${boardCols}, minmax(0, 1fr));`">
-                <template x-for="card in sortedCards" :key="card.id">
-                    <article class="group relative rounded-xl overflow-hidden surface-sleeve card-aspect w-full transition select-none"
-                             data-sleeve
-                             :class="isSelected(card.id) ? 'ring-2 ring-amber-400' : 'hover:border-sky-400'"
-                             @click.stop="handleCardClick(card)">
-                        <div class="relative w-full h-full overflow-hidden flex items-center justify-center">
-                            <!-- Ambient Blurred Picture Background (activates when photo edges have multi-color variance) -->
-                            <img :src="card.image_path"
-                                 alt=""
-                                 aria-hidden="true"
-                                 data-ambient
-                                 class="absolute inset-0 w-full h-full object-cover scale-125 blur-xl opacity-0 transition-opacity duration-200 pointer-events-none">
+            <div>
+                <div class="binder-grid"
+                     :style="`grid-template-columns: repeat(${boardCols}, minmax(0, 1fr));`">
+                    <template x-for="card in visibleCards" :key="card.id">
+                        <article class="group relative rounded-xl overflow-hidden surface-sleeve card-aspect card-item-cv w-full transition select-none"
+                                 data-sleeve
+                                 :class="isSelected(card.id) ? 'ring-2 ring-amber-400' : 'hover:border-sky-400'"
+                                 @click.stop="handleCardClick(card)">
+                            <div class="relative w-full h-full overflow-hidden flex items-center justify-center">
+                                <!-- Foreground Photocard Image -->
+                                <img :src="card.image_path"
+                                     :alt="card.era + (card.title ? ' - ' + card.title : '')"
+                                     loading="lazy"
+                                     decoding="async"
+                                     @load="matchSleeveBg($event, card)"
+                                     class="card-img-clean relative z-[1] max-w-full max-h-full w-auto h-auto object-contain transition duration-200 group-hover:scale-[1.02]">
 
-                            <!-- Foreground Photocard Image (samples edge background color on load) -->
-                            <img :src="card.image_path"
-                                 :alt="card.era + (card.title ? ' - ' + card.title : '')"
-                                 loading="lazy"
-                                 @load="matchSleeveBg($event)"
-                                 class="card-img-clean relative z-[1] max-w-full max-h-full w-auto h-auto object-contain transition duration-200 group-hover:scale-[1.02]">
+                                <!-- Top-Left Stacked Badges (Era + Status when viewing All) -->
+                                <div class="z-10 absolute top-1.5 left-1.5 flex flex-col items-start gap-1 max-w-[72%] pointer-events-none">
+                                    <span class="max-w-full truncate px-2 py-0.5 rounded-md text-[10px] font-bold surface-modal text-theme-primary"
+                                          x-text="card.era"
+                                          :title="card.era"></span>
 
-                            <!-- Top-Left Stacked Badges (Era + Status when viewing All) -->
-                            <div class="z-10 absolute top-1.5 left-1.5 flex flex-col items-start gap-1 max-w-[72%] pointer-events-none">
-                                <span class="max-w-full truncate px-2 py-0.5 rounded-md text-[10px] font-bold surface-modal text-theme-primary"
-                                      x-text="card.era"
-                                      :title="card.era"></span>
-
-                                <span x-show="activeStatus === 'all'"
-                                      class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shadow"
-                                      :class="statusBadgeClass(card.status)"
-                                      x-text="statusShortLabel(card.status)"></span>
-                            </div>
-
-                            <!-- Subtle Bottom Caption for POB Title / Note (when not hovered) -->
-                            <div x-show="card.title || (card.notes && !card.notes.startsWith('Sheet cell '))"
-                                 class="z-10 absolute inset-x-0 bottom-0 surface-dock px-2 py-1 pointer-events-none group-hover:opacity-0 transition-opacity">
-                                <p x-show="card.title" class="text-[10px] font-semibold text-violet-700 dark:text-violet-200 truncate" x-text="card.title"></p>
-                                <p x-show="!card.title && card.notes && !card.notes.startsWith('Sheet cell ')"
-                                   class="text-[10px] text-theme-secondary truncate"
-                                   x-text="card.notes"></p>
-                            </div>
-
-                            <!-- Batch Selection Overlay -->
-                            <div x-show="batchMode"
-                                 class="z-10 absolute inset-0 bg-black/25 flex items-start justify-end p-2">
-                                <div class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition"
-                                     :class="isSelected(card.id) ? 'bg-amber-400 border-amber-400 text-amber-950' : 'bg-black/65 border-white text-white'">
-                                    <svg x-show="isSelected(card.id)" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
+                                    <span x-show="activeStatus === 'all'"
+                                          class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shadow"
+                                          :class="statusBadgeClass(card.status)"
+                                          x-text="statusShortLabel(card.status)"></span>
                                 </div>
-                            </div>
 
-                            <!-- Top-Right Quick Utility Icons (Zoom / Prices / Edit / Delete) -->
-                            <div x-show="!batchMode"
-                                 :class="activeCardId === card.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-                                 class="z-10 absolute top-1.5 right-1.5 flex items-center gap-1 transition-opacity">
-                                <button @click.stop="openLightbox(card)"
-                                        class="p-1 rounded-md surface-modal text-theme-primary hover:bg-violet-600 hover:text-white"
-                                        title="Zoom Image"
-                                        aria-label="Zoom Image">
-                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607zM10.5 7.5v6m3-3h-6"/></svg>
-                                </button>
-                                <template x-if="isAdmin">
-                                    <div class="flex items-center gap-1">
-                                        <button @click.stop="openPriceModal(card)"
-                                                class="p-1 rounded-md surface-modal text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white"
-                                                :title="'Price Listings' + (card.price_count ? ' (' + card.price_count + ')' : '')"
-                                                aria-label="Price Listings">
-                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                        </button>
-                                        <button @click.stop="openEditModal(card)"
-                                                class="p-1 rounded-md surface-modal text-theme-primary hover:bg-violet-600 hover:text-white"
-                                                title="Edit Details"
-                                                aria-label="Edit Details">
-                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125"/></svg>
-                                        </button>
-                                        <button @click.stop="deleteCard(card)"
-                                                class="p-1 rounded-md surface-modal text-theme-primary hover:bg-rose-600 hover:text-white"
-                                                title="Delete Card"
-                                                aria-label="Delete Card">
-                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
-                                        </button>
+                                <!-- Subtle Bottom Caption for POB Title / Note (when not hovered) -->
+                                <div x-show="card.title || (card.notes && !card.notes.startsWith('Sheet cell '))"
+                                     class="z-10 absolute inset-x-0 bottom-0 surface-dock px-2 py-1 pointer-events-none group-hover:opacity-0 transition-opacity">
+                                    <p x-show="card.title" class="text-[10px] font-semibold text-violet-700 dark:text-violet-200 truncate" x-text="card.title"></p>
+                                    <p x-show="!card.title && card.notes && !card.notes.startsWith('Sheet cell ')"
+                                       class="text-[10px] text-theme-secondary truncate"
+                                       x-text="card.notes"></p>
+                                </div>
+
+                                <!-- Batch Selection Overlay -->
+                                <div x-show="batchMode"
+                                     class="z-10 absolute inset-0 bg-black/25 flex items-start justify-end p-2">
+                                    <div class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition"
+                                         :class="isSelected(card.id) ? 'bg-amber-400 border-amber-400 text-amber-950' : 'bg-black/65 border-white text-white'">
+                                        <svg x-show="isSelected(card.id)" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
                                     </div>
-                                </template>
-                            </div>
+                                </div>
 
-                            <!-- Sleek Bottom Hover/Tap 1-Click Status Dock -->
-                            <div x-show="isAdmin && !batchMode"
-                                 :class="activeCardId === card.id ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'"
-                                 class="z-10 card-dock-transition absolute inset-x-0 bottom-0 surface-dock p-1.5">
-                                <div class="grid grid-cols-3 gap-1">
-                                    <template x-for="st in quickMoveTargets(card.status)" :key="st.key">
-                                        <button @click.stop="quickMove(card, st.key)"
-                                                :class="st.btnClass"
-                                                class="py-1 px-1 rounded text-[10px] font-bold text-center truncate transition"
-                                                :title="'Move to ' + st.label">
-                                            <span x-text="st.shortLabel"></span>
-                                        </button>
+                                <!-- Top-Right Quick Utility Icons (Zoom / Prices / Edit / Delete) -->
+                                <div x-show="!batchMode"
+                                     :class="activeCardId === card.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+                                     class="z-10 absolute top-1.5 right-1.5 flex items-center gap-1 transition-opacity">
+                                    <button @click.stop="openLightbox(card)"
+                                            class="p-1 rounded-md surface-modal text-theme-primary hover:bg-violet-600 hover:text-white"
+                                            title="Zoom Image"
+                                            aria-label="Zoom Image">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607zM10.5 7.5v6m3-3h-6"/></svg>
+                                    </button>
+                                    <template x-if="isAdmin">
+                                        <div class="flex items-center gap-1">
+                                            <button @click.stop="openPriceModal(card)"
+                                                    class="p-1 rounded-md surface-modal text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white"
+                                                    :title="'Price Listings' + (card.price_count ? ' (' + card.price_count + ')' : '')"
+                                                    aria-label="Price Listings">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                            </button>
+                                            <button @click.stop="openEditModal(card)"
+                                                    class="p-1 rounded-md surface-modal text-theme-primary hover:bg-violet-600 hover:text-white"
+                                                    title="Edit Details"
+                                                    aria-label="Edit Details">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125"/></svg>
+                                            </button>
+                                            <button @click.stop="deleteCard(card)"
+                                                    class="p-1 rounded-md surface-modal text-theme-primary hover:bg-rose-600 hover:text-white"
+                                                    title="Delete Card"
+                                                    aria-label="Delete Card">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg>
+                                            </button>
+                                        </div>
                                     </template>
                                 </div>
+
+                                <!-- Sleek Bottom Hover/Tap 1-Click Status Dock -->
+                                <div x-show="isAdmin && !batchMode"
+                                     :class="activeCardId === card.id ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'"
+                                     class="z-10 card-dock-transition absolute inset-x-0 bottom-0 surface-dock p-1.5">
+                                    <div class="grid grid-cols-3 gap-1">
+                                        <template x-for="st in quickMoveTargets(card.status)" :key="st.key">
+                                            <button @click.stop="quickMove(card, st.key)"
+                                                    :class="st.btnClass"
+                                                    class="py-1 px-1 rounded text-[10px] font-bold text-center truncate transition"
+                                                    :title="'Move to ' + st.label">
+                                                <span x-text="st.shortLabel"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                    </article>
-                </template>
+                        </article>
+                    </template>
+                </div>
+
+                <!-- Infinite Scroll Sentinel & Load More Bar -->
+                <div id="scroll-sentinel" class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 py-3">
+                    <span class="text-xs font-mono text-theme-secondary tabular-nums">
+                        Showing <strong class="text-theme-primary" x-text="visibleCards.length"></strong> of <strong class="text-theme-primary" x-text="sortedCards.length"></strong> photocards
+                    </span>
+                    <div x-show="visibleCards.length < sortedCards.length" class="flex items-center gap-2">
+                        <button @click="loadMoreCards(96)"
+                                class="px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition">
+                            Load More (+96)
+                        </button>
+                        <button @click="loadMoreCards(400)"
+                                x-show="sortedCards.length - visibleCards.length > 96"
+                                class="px-3 py-1.5 rounded-lg surface-control text-xs font-semibold transition">
+                            +400
+                        </button>
+                    </div>
+                </div>
             </div>
         </template>
     </main>
@@ -1118,7 +1172,23 @@ $initialState = get_state_payload();
     </div>
 
     <script>
+        function prepareCardObject(c) {
+            let artist = (c.artist || '').trim();
+            if (!artist && c.notes) {
+                const m = c.notes.match(/Artist:\s*([^|]+)/i);
+                if (m) artist = m[1].trim();
+            }
+            if (!artist && c.title && c.title.includes('·')) {
+                artist = c.title.split('·')[0].trim();
+            }
+            if (!artist) artist = 'Winter';
+            c._artist = artist;
+            c._search = `${c.era || ''} ${artist} ${c.title || ''} ${c.card_type || ''} ${c.notes || ''}`.toLowerCase();
+            return c;
+        }
+
         function photocardApp(initial) {
+            const preparedInitialCards = (initial.cards || []).map(prepareCardObject);
             return {
                 appTitle: initial.app_title || "Hafiz's Winteo Peace Photocard Wishlist",
                 currency: initial.currency || 'RM',
@@ -1126,22 +1196,32 @@ $initialState = get_state_payload();
                 isLocal: !!initial.is_local,
                 publicPreview: !!initial.public_preview,
                 dbSizeKb: initial.db_size_kb || 0,
-                cards: initial.cards || [],
+                cards: preparedInitialCards,
                 counts: initial.counts || { all: 0, uncollected: 0, pending: 0, collected: 0, no_need: 0 },
                 eras: initial.eras || [],
 
                 theme: localStorage.getItem('pc_theme') || 'light',
                 viewportWidth: window.innerWidth || 1440,
                 activeStatus: 'uncollected',
+                activeArtist: 'ALL',
                 activeEra: 'ALL',
+                searchInput: '',
                 searchQuery: '',
+                searchTimer: null,
                 sortBy: 'era',
                 cardSize: 'md',
                 activeCardId: null,
 
+                renderLimit: 72,
+                dataVersion: 1,
+                _cache: {},
+                _scrollObserver: null,
+
                 batchMode: false,
                 selectedIds: [],
+                selectedSet: new Set(),
 
+                artistMenuOpen: false,
                 eraMenuOpen: false,
                 systemMenuOpen: false,
                 lightboxCard: null,
@@ -1252,6 +1332,75 @@ $initialState = get_state_payload();
                             document.body.classList.remove('overflow-hidden', 'modal-open');
                         }
                     });
+                    this.$watch('sortBy', () => {
+                        this.renderLimit = 72;
+                    });
+                    this.$nextTick(() => this.setupScrollObserver());
+                },
+
+                setupScrollObserver() {
+                    if (this._scrollObserver) {
+                        this._scrollObserver.disconnect();
+                    }
+                    this._scrollObserver = new IntersectionObserver((entries) => {
+                        for (const entry of entries) {
+                            if (entry.isIntersecting && this.renderLimit < this.sortedCards.length) {
+                                this.renderLimit = Math.min(this.sortedCards.length, this.renderLimit + 72);
+                            }
+                        }
+                    }, { rootMargin: '650px 0px' });
+
+                    const attach = () => {
+                        const el = document.getElementById('scroll-sentinel');
+                        if (el && this._scrollObserver) {
+                            this._scrollObserver.observe(el);
+                        }
+                    };
+                    attach();
+                    setInterval(attach, 1000);
+                },
+
+                loadMoreCards(step = 96) {
+                    this.renderLimit = Math.min(this.sortedCards.length, this.renderLimit + step);
+                },
+
+                setStatusTab(key) {
+                    this.activeStatus = key;
+                    this.activeCardId = null;
+                    this.renderLimit = 72;
+                },
+
+                setArtist(artist) {
+                    this.activeArtist = artist;
+                    this.activeCardId = null;
+                    this.renderLimit = 72;
+                },
+
+                setEra(era) {
+                    this.activeEra = era;
+                    this.activeCardId = null;
+                    this.renderLimit = 72;
+                },
+
+                onSearchInput(val) {
+                    this.searchInput = val;
+                    if (this.searchTimer) clearTimeout(this.searchTimer);
+                    this.searchTimer = setTimeout(() => {
+                        this.searchQuery = val.trim().toLowerCase();
+                        this.renderLimit = 72;
+                    }, 120);
+                },
+
+                clearSearch() {
+                    this.searchInput = '';
+                    this.searchQuery = '';
+                    this.renderLimit = 72;
+                },
+
+                resetFilters() {
+                    this.activeArtist = 'ALL';
+                    this.activeEra = 'ALL';
+                    this.clearSearch();
                 },
 
                 get isAnyModalOpen() {
@@ -1287,56 +1436,118 @@ $initialState = get_state_payload();
                 },
 
                 get statusFilteredCards() {
-                    return this.cards.filter(c => this.activeStatus === 'all' || c.status === this.activeStatus);
+                    const key = `st|${this.dataVersion}|${this.activeStatus}`;
+                    if (this._cache.stKey !== key) {
+                        this._cache.stKey = key;
+                        this._cache.stVal = this.activeStatus === 'all'
+                            ? this.cards
+                            : this.cards.filter(c => c.status === this.activeStatus);
+                    }
+                    return this._cache.stVal;
+                },
+
+                get availableArtistsForCurrentStatus() {
+                    const key = `artList|${this.dataVersion}|${this.activeStatus}`;
+                    if (this._cache.artListKey !== key) {
+                        const map = {};
+                        for (const c of this.statusFilteredCards) {
+                            const a = c._artist || 'Winter';
+                            map[a] = (map[a] || 0) + 1;
+                        }
+                        this._cache.artListKey = key;
+                        this._cache.artListVal = Object.keys(map)
+                            .sort((a, b) => map[b] - map[a] || a.localeCompare(b))
+                            .map(name => ({ name, count: map[name] }));
+                    }
+                    return this._cache.artListVal;
+                },
+
+                get artistFilteredCards() {
+                    const key = `art|${this.dataVersion}|${this.activeStatus}|${this.activeArtist}`;
+                    if (this._cache.artKey !== key) {
+                        this._cache.artKey = key;
+                        this._cache.artVal = this.activeArtist === 'ALL'
+                            ? this.statusFilteredCards
+                            : this.statusFilteredCards.filter(c => (c._artist || 'Winter') === this.activeArtist);
+                    }
+                    return this._cache.artVal;
                 },
 
                 get availableErasForCurrentStatus() {
-                    const map = {};
-                    for (const c of this.statusFilteredCards) {
-                        map[c.era] = (map[c.era] || 0) + 1;
+                    const key = `eraList|${this.dataVersion}|${this.activeStatus}|${this.activeArtist}`;
+                    if (this._cache.eraListKey !== key) {
+                        const map = {};
+                        for (const c of this.artistFilteredCards) {
+                            map[c.era] = (map[c.era] || 0) + 1;
+                        }
+                        this._cache.eraListKey = key;
+                        this._cache.eraListVal = Object.keys(map)
+                            .sort((a, b) => map[b] - map[a] || (a < b ? -1 : (a > b ? 1 : 0)))
+                            .map(name => ({ name, count: map[name] }));
                     }
-                    return Object.keys(map)
-                        .sort((a, b) => map[b] - map[a] || a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
-                        .map(name => ({ name, count: map[name] }));
+                    return this._cache.eraListVal;
                 },
 
                 get filteredCards() {
-                    const q = this.searchQuery.trim().toLowerCase();
-                    return this.statusFilteredCards.filter(c => {
-                        if (this.activeEra !== 'ALL' && c.era !== this.activeEra) {
-                            return false;
+                    const q = this.searchQuery;
+                    const key = `flt|${this.dataVersion}|${this.activeStatus}|${this.activeArtist}|${this.activeEra}|${q}`;
+                    if (this._cache.fltKey !== key) {
+                        const base = this.artistFilteredCards;
+                        const era = this.activeEra;
+                        if (era === 'ALL' && q === '') {
+                            this._cache.fltVal = base;
+                        } else {
+                            this._cache.fltVal = base.filter(c => {
+                                if (era !== 'ALL' && c.era !== era) return false;
+                                if (q !== '' && !(c._search || '').includes(q)) return false;
+                                return true;
+                            });
                         }
-                        if (q !== '') {
-                            const hay = `${c.era} ${c.title || ''} ${c.notes || ''}`.toLowerCase();
-                            return hay.includes(q);
-                        }
-                        return true;
-                    });
+                        this._cache.fltKey = key;
+                    }
+                    return this._cache.fltVal;
                 },
 
                 get sortedCards() {
-                    const list = [...this.filteredCards];
-                    if (this.sortBy === 'newest') {
-                        return list.sort((a, b) => b.id - a.id);
+                    const key = `srt|${this.dataVersion}|${this.activeStatus}|${this.activeArtist}|${this.activeEra}|${this.searchQuery}|${this.sortBy}`;
+                    if (this._cache.srtKey !== key) {
+                        const list = [...this.filteredCards];
+                        if (this.sortBy === 'newest') {
+                            list.sort((a, b) => b.id - a.id);
+                        } else {
+                            const eraCounts = {};
+                            for (const c of list) {
+                                eraCounts[c.era] = (eraCounts[c.era] || 0) + 1;
+                            }
+                            list.sort((a, b) => {
+                                const diff = (eraCounts[b.era] || 0) - (eraCounts[a.era] || 0);
+                                if (diff !== 0) return diff;
+                                if (a.era !== b.era) return a.era < b.era ? -1 : 1;
+                                return a.id - b.id;
+                            });
+                        }
+                        this._cache.srtKey = key;
+                        this._cache.srtVal = list;
                     }
-                    const eraCounts = {};
-                    for (const c of list) {
-                        eraCounts[c.era] = (eraCounts[c.era] || 0) + 1;
-                    }
-                    return list.sort((a, b) => {
-                        const diff = (eraCounts[b.era] || 0) - (eraCounts[a.era] || 0);
-                        if (diff !== 0) return diff;
-                        const eraCmp = a.era.localeCompare(b.era, undefined, { numeric: true, sensitivity: 'base' });
-                        if (eraCmp !== 0) return eraCmp;
-                        return a.id - b.id;
-                    });
+                    return this._cache.srtVal;
                 },
 
-                matchSleeveBg(event) {
+                get visibleCards() {
+                    return this.sortedCards.slice(0, this.renderLimit);
+                },
+
+                matchSleeveBg(event, card) {
+                    const src = (card && card.image_path) || '';
+                    if (src.includes('aespa_')) return;
                     const img = event.target;
                     if (!img || !img.naturalWidth) return;
                     const sleeve = img.closest('[data-sleeve]');
                     if (!sleeve) return;
+                    if (!window._sleeveBgCache) window._sleeveBgCache = new Map();
+                    if (src && window._sleeveBgCache.has(src)) {
+                        sleeve.style.backgroundColor = window._sleeveBgCache.get(src);
+                        return;
+                    }
                     try {
                         if (!window._pcSampleCanvas) {
                             window._pcSampleCanvas = document.createElement('canvas');
@@ -1349,11 +1560,9 @@ $initialState = get_state_payload();
                         ctx.drawImage(img, 0, 0, size, size);
                         const data = ctx.getImageData(0, 0, size, size).data;
 
-                        // Sample inset perimeter & bottom caption margin to avoid 1px crop/gridline artifacts
                         const coords = [];
                         for (let i = 1; i < size - 1; i++) {
                             coords.push([i, 1], [i, size - 2], [1, i], [size - 2, i]);
-                            // Weight bottom paper/caption margin higher for template screenshots
                             coords.push([i, size - 3], [i, size - 4]);
                         }
 
@@ -1362,7 +1571,6 @@ $initialState = get_state_payload();
                             const idx = (y * size + x) * 4;
                             if (data[idx + 3] < 200) continue;
                             const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-                            // Quantize to 12-step buckets to find the dominant solid background color
                             const kr = Math.round(r / 12) * 12;
                             const kg = Math.round(g / 12) * 12;
                             const kb = Math.round(b / 12) * 12;
@@ -1377,7 +1585,6 @@ $initialState = get_state_payload();
 
                         if (!buckets.size) return;
 
-                        // Pick the dominant background bucket (preferring clean light/paper backgrounds when prominent)
                         let best = null;
                         let bestScore = -1;
                         for (const entry of buckets.values()) {
@@ -1393,15 +1600,14 @@ $initialState = get_state_payload();
                             let rAvg = Math.round(best.rSum / best.count);
                             let gAvg = Math.round(best.gSum / best.count);
                             let bAvg = Math.round(best.bSum / best.count);
-                            // Snap near-white template backgrounds to pure crisp white so there is zero seam
                             if (rAvg > 242 && gAvg > 242 && bAvg > 242) {
                                 rAvg = 255; gAvg = 255; bAvg = 255;
                             }
-                            sleeve.style.backgroundColor = `rgb(${rAvg}, ${gAvg}, ${bAvg})`;
+                            const rgbStr = `rgb(${rAvg}, ${gAvg}, ${bAvg})`;
+                            if (src) window._sleeveBgCache.set(src, rgbStr);
+                            sleeve.style.backgroundColor = rgbStr;
                         }
-                    } catch (e) {
-                        // Ignore cross-origin canvas sampling errors
-                    }
+                    } catch (e) {}
                 },
 
                 handleCardClick(card) {
@@ -1421,6 +1627,7 @@ $initialState = get_state_payload();
                 },
 
                 recalculateCountsAndEras() {
+                    this.dataVersion++;
                     const c = { all: this.cards.length, uncollected: 0, pending: 0, collected: 0, no_need: 0 };
                     const eMap = {};
                     for (const card of this.cards) {
@@ -1429,7 +1636,7 @@ $initialState = get_state_payload();
                     }
                     this.counts = c;
                     this.eras = Object.keys(eMap)
-                        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+                        .sort((a, b) => a < b ? -1 : (a > b ? 1 : 0))
                         .map(name => ({ name, count: eMap[name] }));
                 },
 
@@ -1526,17 +1733,20 @@ $initialState = get_state_payload();
 
                 selectAllVisible() {
                     const visibleIds = this.filteredCards.map(c => c.id);
-                    const allSelected = visibleIds.every(id => this.selectedIds.includes(id));
+                    const curSet = new Set(this.selectedIds);
+                    const allSelected = visibleIds.length > 0 && visibleIds.every(id => curSet.has(id));
                     if (allSelected) {
                         this.selectedIds = [];
                     } else {
-                        this.selectedIds = [...new Set([...this.selectedIds, ...visibleIds])];
+                        for (const id of visibleIds) curSet.add(id);
+                        this.selectedIds = Array.from(curSet);
                     }
                 },
 
                 async batchMove(targetStatus) {
                     if (!this.selectedIds.length) return;
                     const ids = [...this.selectedIds];
+                    const idSet = new Set(ids);
                     try {
                         const res = await fetch('api.php?action=move', {
                             method: 'POST',
@@ -1546,7 +1756,7 @@ $initialState = get_state_payload();
                         const data = await res.json();
                         if (!data.ok) throw new Error(data.error || 'Batch move failed');
                         for (const c of this.cards) {
-                            if (ids.includes(c.id)) c.status = targetStatus;
+                            if (idSet.has(c.id)) c.status = targetStatus;
                         }
                         this.recalculateCountsAndEras();
                         this.selectedIds = [];
@@ -1561,6 +1771,7 @@ $initialState = get_state_payload();
                     if (!this.selectedIds.length) return;
                     if (!confirm(`Delete ${this.selectedIds.length} selected photocard(s)?`)) return;
                     const ids = [...this.selectedIds];
+                    const idSet = new Set(ids);
                     const res = await fetch('api.php?action=delete', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -1568,7 +1779,7 @@ $initialState = get_state_payload();
                     });
                     const data = await res.json();
                     if (data.ok) {
-                        this.cards = this.cards.filter(c => !ids.includes(c.id));
+                        this.cards = this.cards.filter(c => !idSet.has(c.id));
                         this.recalculateCountsAndEras();
                         this.selectedIds = [];
                         this.batchMode = false;
@@ -1671,13 +1882,14 @@ $initialState = get_state_payload();
                         const data = await res.json();
                         if (!data.ok) throw new Error(data.error || 'Failed to save card');
 
+                        const preparedCard = this.prepareCardObject(data.card);
                         if (this.formModal.isEdit) {
-                            const idx = this.cards.findIndex(c => c.id === data.card.id);
-                            if (idx !== -1) this.cards[idx] = data.card;
+                            const idx = this.cards.findIndex(c => c.id === preparedCard.id);
+                            if (idx !== -1) this.cards[idx] = preparedCard;
                             this.showToast('Photocard updated');
                         } else {
-                            this.cards.unshift(data.card);
-                            this.showToast(`Added to ${this.statusLabel(data.card.status)}`);
+                            this.cards.unshift(preparedCard);
+                            this.showToast(`Added to ${this.statusLabel(preparedCard.status)}`);
                         }
                         this.recalculateCountsAndEras();
                         this.formModal.open = false;
@@ -1942,6 +2154,7 @@ $initialState = get_state_payload();
                     this.formModal.open = false;
                     this.syncModalOpen = false;
                     this.pinModalOpen = false;
+                    this.artistMenuOpen = false;
                     this.eraMenuOpen = false;
                     this.systemMenuOpen = false;
                     this.activeCardId = null;
@@ -2028,10 +2241,12 @@ $initialState = get_state_payload();
                     const res = await fetch('api.php?action=list');
                     const data = await res.json();
                     if (data.ok) {
-                        this.cards = data.cards;
+                        this.cards = (data.cards || []).map(c => this.prepareCardObject(c));
                         this.counts = data.counts;
                         this.eras = data.eras;
                         this.dbSizeKb = data.db_size_kb;
+                        this.dataVersion++;
+                        this.resetRenderLimit();
                     }
                 }
             };
