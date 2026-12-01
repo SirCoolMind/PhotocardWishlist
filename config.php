@@ -21,7 +21,8 @@ define('CARDS_DIR', STORAGE_DIR . '/cards');
 define('PRICES_DIR', STORAGE_DIR . '/prices');
 define('DB_PATH', STORAGE_DIR . '/database.sqlite');
 define('DEFAULT_ADMIN_PIN', $_ENV['ADMIN_PIN'] ?? '1234');
-define('CURRENCY_SYMBOL', $_ENV['CURRENCY_SYMBOL'] ?? 'RM');
+$envCurrency = trim((string) ($_ENV['CURRENCY_SYMBOL'] ?? ''));
+define('APP_CURRENCY', $envCurrency !== '' ? $envCurrency : 'RM');
 
 // Ensure storage directories exist
 if (!is_dir(STORAGE_DIR)) {

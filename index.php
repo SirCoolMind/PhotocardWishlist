@@ -722,7 +722,7 @@ $initialState = get_state_payload();
     <!-- Add / Edit Photocard Modal -->
     <div x-show="formModal.open" x-cloak
          class="fixed inset-0 z-50 surface-backdrop backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-        <div @click.outside="formModal.open = false"
+        <div @click.outside="if (!lightboxCard) formModal.open = false"
              class="surface-modal rounded-2xl max-w-lg w-full p-5">
             <div class="flex items-center justify-between pb-3 border-b border-theme-subtle">
                 <h2 class="text-base font-bold text-theme-primary" x-text="formModal.isEdit ? 'Edit Photocard' : 'Add Photocard'"></h2>
@@ -837,9 +837,10 @@ $initialState = get_state_payload();
 
     <!-- Price Benchmark Listings Modal -->
     <div x-show="priceModal.open" x-cloak
-         class="fixed inset-0 z-50 surface-backdrop backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-        <div @click.outside="priceModal.open = false"
-             class="surface-modal rounded-2xl max-w-xl w-full p-5 space-y-4">
+         style="touch-action: pan-y;"
+         class="fixed inset-0 z-50 surface-backdrop backdrop-blur-sm flex items-start sm:items-center justify-center p-4 overflow-y-auto">
+        <div @click.outside="if (!lightboxCard) priceModal.open = false"
+             class="surface-modal rounded-2xl max-w-xl w-full p-5 space-y-4 my-auto">
             <div class="flex items-center justify-between pb-3 border-b border-theme-subtle">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <template x-if="priceModal.card">
@@ -867,13 +868,13 @@ $initialState = get_state_payload();
                 </template>
 
                 <template x-if="!priceModal.loading && priceModal.list.length === 0">
-                    <div class="py-6 text-center text-xs text-theme-muted surface-sleeve rounded-xl">
+                    <div class="py-6 text-center text-xs text-theme-muted surface-cluster rounded-xl">
                         No price listings recorded yet for this card. Add the first price below.
                     </div>
                 </template>
 
                 <template x-for="item in priceModal.list" :key="item.id">
-                    <div class="p-3 rounded-xl surface-sleeve flex items-center justify-between gap-3 transition">
+                    <div class="p-3 rounded-xl surface-cluster flex items-center justify-between gap-3 transition">
                         <div class="flex items-center gap-3 min-w-0">
                             <!-- Proof image thumbnail if present -->
                             <template x-if="item.image_path">
@@ -951,7 +952,7 @@ $initialState = get_state_payload();
                 <div>
                     <label class="block text-[11px] font-semibold text-theme-secondary mb-1">Proof Screenshot (Optional)</label>
                     <div class="flex items-center gap-2">
-                        <input type="file" accept="image/*" @change="handlePriceFileSelect($event)"
+                        <input type="file" accept="image/*" x-ref="priceFileInput" @change="handlePriceFileSelect($event)"
                                class="block w-full text-xs text-theme-secondary file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500">
                     </div>
                 </div>
@@ -1063,7 +1064,7 @@ $initialState = get_state_payload();
          @keydown.window="handleLightboxKeydown($event)"
          @touchmove.prevent
          style="touch-action: none;"
-         class="fixed inset-0 z-50 surface-backdrop backdrop-blur-md flex items-center justify-center p-3 sm:p-4 touch-none overscroll-none select-none">
+         class="fixed inset-0 z-[60] surface-backdrop backdrop-blur-md flex items-center justify-center p-3 sm:p-4 touch-none overscroll-none select-none">
         <template x-if="lightboxCard">
             <div @click.stop class="max-w-lg w-full surface-modal rounded-2xl overflow-hidden shadow-2xl flex flex-col">
                 <!-- Zoom & Pan Viewport -->
@@ -1147,7 +1148,7 @@ $initialState = get_state_payload();
                 </div>
 
                 <!-- Footer Card Info & Admin Quick Move -->
-                <div class="p-3.5 sm:p-4 flex items-center justify-between gap-3 border-t border-theme-subtle">
+                <div class="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 border-t border-theme-subtle">
                     <div class="min-w-0">
                         <template x-if="lightboxCard.status">
                             <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase"
@@ -1157,7 +1158,14 @@ $initialState = get_state_payload();
                         <h3 class="text-base font-bold text-theme-primary mt-1 truncate" x-text="lightboxCard.era"></h3>
                         <p x-show="lightboxCard.title" class="text-xs text-violet-700 dark:text-violet-300 truncate" x-text="lightboxCard.title"></p>
                     </div>
-                    <div x-show="isAdmin && lightboxCard.id" class="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
+                    <div x-show="isAdmin && lightboxCard.id" class="flex items-center gap-1.5 flex-wrap sm:justify-end shrink-0">
+                        <button type="button"
+                                @click.stop="openPriceFromLightbox(lightboxCard)"
+                                class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition inline-flex items-center gap-1"
+                                title="View or add price listings">
+                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            <span x-text="(lightboxCard.price_count > 0 && lightboxCard.min_price !== null) ? (currency + ' ' + Number(lightboxCard.min_price).toFixed(2).replace(/\.00$/, '') + ' (' + lightboxCard.price_count + ')') : '+ Price'"></span>
+                        </button>
                         <template x-for="st in quickMoveTargets(lightboxCard.status)" :key="st.key">
                             <button @click="quickMove(lightboxCard, st.key); closeLightbox()"
                                     :class="st.btnClass"
@@ -1191,7 +1199,7 @@ $initialState = get_state_payload();
             const preparedInitialCards = (initial.cards || []).map(prepareCardObject);
             return {
                 appTitle: initial.app_title || "Hafiz's Winteo Peace Photocard Wishlist",
-                currency: initial.currency || 'RM',
+                currency: (typeof initial.currency === 'string' && initial.currency.trim()) ? initial.currency.trim() : 'RM',
                 isAdmin: !!initial.is_admin,
                 isLocal: !!initial.is_local,
                 publicPreview: !!initial.public_preview,
@@ -2030,6 +2038,7 @@ $initialState = get_state_payload();
 
                 handleLightboxKeydown(e) {
                     if (!this.lightboxCard) return;
+                    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
                     if (e.key === '+' || e.key === '=') {
                         this.zoomInLightbox();
                     } else if (e.key === '-' || e.key === '_') {
@@ -2048,6 +2057,9 @@ $initialState = get_state_payload();
                         previewUrl: '',
                         saving: false
                     };
+                    if (this.$refs && this.$refs.priceFileInput) {
+                        this.$refs.priceFileInput.value = '';
+                    }
                 },
 
                 async openPriceModal(card) {
@@ -2075,6 +2087,12 @@ $initialState = get_state_payload();
                     if (card) {
                         this.openPriceModal(card);
                     }
+                },
+
+                openPriceFromLightbox(card) {
+                    if (!card || !card.id) return;
+                    this.openPriceModal(card);
+                    this.closeLightbox();
                 },
 
                 handlePriceFileSelect(e) {
@@ -2105,6 +2123,7 @@ $initialState = get_state_payload();
                         if (card) {
                             card.price_count = data.prices.length;
                             card.min_price = data.prices.length > 0 ? data.prices[0].price : null;
+                            card.price = card.min_price;
                         }
                         if (this.formModal.id === this.priceModal.card.id) {
                             this.formModal.price_count = data.prices.length;
@@ -2137,6 +2156,7 @@ $initialState = get_state_payload();
                         if (card) {
                             card.price_count = data.prices.length;
                             card.min_price = data.prices.length > 0 ? data.prices[0].price : null;
+                            card.price = card.min_price;
                         }
                         if (this.formModal.id === cardId) {
                             this.formModal.price_count = data.prices.length;

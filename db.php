@@ -428,7 +428,7 @@ function get_state_payload(): array
     return [
         'ok' => true,
         'app_title' => APP_TITLE,
-        'currency' => CURRENCY_SYMBOL,
+        'currency' => APP_CURRENCY,
         'is_admin' => $isAdmin,
         'is_local' => is_local_request(),
         'public_preview' => isset($_COOKIE['pc_public_preview']) && $_COOKIE['pc_public_preview'] === '1',
