@@ -649,11 +649,16 @@ function handle_import_bundle(string $mode): array
         $hasPricesTable = (bool) $srcPdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='card_prices'")->fetchColumn();
         if ($hasPricesTable) {
             $srcPrices = $srcPdo->query("SELECT * FROM card_prices ORDER BY id ASC")->fetchAll();
+            $validCardIds = array_flip(array_map('intval', $destPdo->query("SELECT id FROM photocards")->fetchAll(PDO::FETCH_COLUMN)));
             $insPrice = $destPdo->prepare("
                 INSERT INTO card_prices (card_id, price, source, note, image_path, created_at)
                 VALUES (:card_id, :price, :source, :note, :image_path, :created_at)
             ");
             foreach ($srcPrices as $sp) {
+                $cid = (int) ($sp['card_id'] ?? 0);
+                if (!isset($validCardIds[$cid])) {
+                    continue;
+                }
                 $pImgRel = !empty($sp['image_path']) ? (string) $sp['image_path'] : null;
                 if ($pImgRel && $importedPricesDir) {
                     $pBase = basename($pImgRel);
@@ -663,7 +668,7 @@ function handle_import_bundle(string $mode): array
                     }
                 }
                 $insPrice->execute([
-                    ':card_id' => (int) $sp['card_id'],
+                    ':card_id' => $cid,
                     ':price' => (float) $sp['price'],
                     ':source' => (string) $sp['source'],
                     ':note' => (string) ($sp['note'] ?? ''),

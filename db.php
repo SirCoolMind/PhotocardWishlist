@@ -78,6 +78,58 @@ function init_schema(PDO $pdo): void
     }
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_photocards_artist ON photocards(artist)");
 
+    // Repair incompatible v2 card_prices schema (user_id NOT NULL / FK to cards) left over from branch switches
+    $priceCols = [];
+    foreach ($pdo->query("PRAGMA table_info(card_prices)")->fetchAll() as $colRow) {
+        $priceCols[$colRow['name']] = true;
+    }
+    $needsRebuild = isset($priceCols['user_id']);
+    if (!$needsRebuild) {
+        foreach ($pdo->query("PRAGMA foreign_key_list(card_prices)")->fetchAll() as $fk) {
+            if (($fk['from'] ?? '') === 'card_id' && strtolower((string) ($fk['table'] ?? '')) !== 'photocards') {
+                $needsRebuild = true;
+                break;
+            }
+        }
+    }
+    if ($needsRebuild) {
+        $backupTable = 'card_prices_v2_backup';
+        $existsStmt = $pdo->prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = :name");
+        $existsStmt->execute([':name' => $backupTable]);
+        if ($existsStmt->fetchColumn()) {
+            $backupTable = 'card_prices_v2_backup_' . date('Ymd_His');
+        }
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec("ALTER TABLE card_prices RENAME TO \"$backupTable\"");
+            $pdo->exec("DROP INDEX IF EXISTS idx_card_prices_card_id");
+            $pdo->exec("
+                CREATE TABLE card_prices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    card_id INTEGER NOT NULL REFERENCES photocards(id) ON DELETE CASCADE,
+                    price REAL NOT NULL,
+                    source TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    image_path TEXT DEFAULT NULL,
+                    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE INDEX IF NOT EXISTS idx_card_prices_card_id ON card_prices(card_id);
+            ");
+            $pdo->exec("
+                INSERT INTO card_prices (card_id, price, source, note, image_path, created_at)
+                SELECT bp.card_id, bp.price, bp.source, bp.note, bp.image_path, bp.created_at
+                FROM \"$backupTable\" bp
+                INNER JOIN photocards p ON p.id = bp.card_id
+            ");
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
     // Auto-migrate legacy photocard prices if card_prices table is empty
     $countPrices = (int) $pdo->query("SELECT COUNT(*) FROM card_prices")->fetchColumn();
     if ($countPrices === 0) {
